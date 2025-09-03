@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nusrat Jahan Moon - Professional Portfolio</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&display=swap" rel="stylesheet">
+    <!-- Firebase SDK -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, onSnapshot, query, setDoc, doc, getDoc } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Global variables provided by the Canvas environment
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+        const initialAuthToken = typeof __initial_auth_token !== 'undefined' ? __initial_auth_token : null;
+        const defaultProfilePhotoUrl = 'https://placehold.co/128x128/FDFBF8/A78C7B?text=Woman+Icon';
+
+        // Initialize Firebase services
+        const app = initializeApp(firebaseConfig);
+        const db = getFirestore(app);
+        const auth = getAuth(app);
+        
+        // This function saves the user's profile photo to Firestore
+        const saveUserProfilePhoto = async (photoData) => {
+            try {
+                const userId = auth.currentUser?.uid || 'anonymous';
+                const userProfileDocPath = `/artifacts/${appId}/users/${userId}/profile/profile_photo`;
+                await setDoc(doc(db, userProfileDocPath), { data: photoData });
+            } catch (error) {
+                console.error("Error saving profile photo:", error);
+            }
+        };
+
+        // This function listens for real-time updates to the user's profile photo
+        const loadUserProfilePhoto = () => {
+            const userId = auth.currentUser?.uid || 'anonymous';
+            const userProfileDocPath = `/artifacts/${appId}/users/${userId}/profile/profile_photo`;
+            const profilePhoto = document.getElementById('profile-photo');
+            const photoUploadSection = document.getElementById('photo-upload-section');
+            
+            onSnapshot(doc(db, userProfileDocPath), (docSnapshot) => {
+                if (docSnapshot.exists() && docSnapshot.data().data) {
+                    profilePhoto.src = docSnapshot.data().data;
+                    photoUploadSection.classList.add('hidden'); // Hide upload section if photo exists
+                } else {
+                    profilePhoto.src = defaultProfilePhotoUrl;
+                    photoUploadSection.classList.remove('hidden'); // Show upload section if no photo exists
+                }
+            }, (error) => {
+                console.error("Error loading profile photo:", error);
+            });
+        };
+
+        // This function handles real-time updates from Firestore for projects
+        const setupFirestoreListener = () => {
+            const userId = auth.currentUser?.uid || 'anonymous';
+            const projectsCollectionPath = `/artifacts/${appId}/users/${userId}/projects`;
+            const projectsRef = collection(db, projectsCollectionPath);
+            const q = query(projectsRef);
+
+            onSnapshot(q, (snapshot) => {
+                const projects = [];
+                snapshot.forEach(doc => {
+                    projects.push({ id: doc.id, ...doc.data() });
+                });
+                renderProjects(projects);
+            }, (error) => {
+                console.error("Error fetching projects:", error);
+            });
+        };
+
+        const renderProjects = (projects) => {
+            const portfolioGrid = document.getElementById('portfolio-grid');
+            portfolioGrid.innerHTML = ''; // Clear existing projects
+
+            projects.forEach(project => {
+                const card = document.createElement('div');
+                card.className = 'bg-white rounded-lg shadow-sm border border-gray-200/50 hover:scale-[1.02] transition-transform hover:shadow-lg p-6';
+
+                let sampleLinksHtml = '';
+                if (project.samples && project.samples.length > 0) {
+                    sampleLinksHtml = `
+                        <div class="mt-4 relative">
+                            <button onclick="toggleSamples(this)" class="inline-block text-[#A78C7B] font-semibold hover:underline transition">
+                                View Samples &rarr;
+                            </button>
+                            <div class="samples-dropdown absolute z-10 mt-2 w-max bg-white rounded-md shadow-lg hidden">
+                                <ul class="py-1">
+                                    ${project.samples.map(sample => `
+                                        <li>
+                                            <a href="${sample.link}" target="_blank" class="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100">${sample.title}</a>
+                                        </li>
+                                    `).join('')}
+                                </ul>
+                            </div>
+                        </div>
+                    `;
+                } else if (project.link) {
+                    sampleLinksHtml = `
+                        <a href="${project.link}" target="_blank" class="mt-4 inline-block text-[#A78C7B] font-semibold hover:underline transition">
+                            View Samples &rarr;
+                        </a>
+                    `;
+                } else {
+                    sampleLinksHtml = `
+                        <button onclick="showNoSamplesMessage()" class="mt-4 inline-block text-gray-400 font-semibold cursor-not-allowed">
+                            No Samples Available
+                        </button>
+                    `;
+                }
+
+                card.innerHTML = `
+                    <div class="flex flex-col items-center text-center">
+                        <img src="${project.image}" alt="Image for ${project.title} project" class="w-24 h-24 rounded-full object-cover mb-4">
+                        <h3 class="font-bold text-xl text-gray-800">${project.title}</h3>
+                        <p class="text-gray-600 mt-2 text-sm">${project.description}</p>
+                        ${sampleLinksHtml}
+                    </div>
+                `;
+                portfolioGrid.appendChild(card);
+            });
+        };
+
+        const addProject = async (projectData) => {
+            try {
+                const userId = auth.currentUser?.uid || 'anonymous';
+                const projectsCollectionPath = `/artifacts/${appId}/users/${userId}/projects`;
+                await addDoc(collection(db, projectsCollectionPath), projectData);
+                console.log("Project added successfully!");
+            } catch (e) {
+                console.error("Error adding document: ", e);
+            }
+        };
+
+        window.toggleSamples = function(button) {
+            const dropdown = button.nextElementSibling;
+            if (dropdown) {
+                dropdown.classList.toggle('hidden');
+            }
+        };
+        
+        window.showNoSamplesMessage = function() {
+            const messageBox = document.createElement('div');
+            messageBox.className = 'fixed inset-0 bg-gray-600 bg-opacity-50 flex items-center justify-center z-50';
+            messageBox.innerHTML = `
+                <div class="bg-white p-6 rounded-lg shadow-xl text-center">
+                    <p class="text-lg font-semibold mb-4">No samples are currently available for this project.</p>
+                    <button onclick="this.parentElement.parentElement.remove()" class="px-4 py-2 bg-[#A78C7B] text-white rounded-full">Close</button>
+                </div>
+            `;
+            document.body.appendChild(messageBox);
+        };
+
+        // Sign in with the custom token or anonymously and initialize
+        const signInAndInitialize = async () => {
+            try {
+                if (initialAuthToken) {
+                    await signInWithCustomToken(auth, initialAuthToken);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                console.log("Firebase signed in successfully.");
+                
+                const userId = auth.currentUser?.uid || 'anonymous';
+                const profileDocRef = doc(db, `/artifacts/${appId}/users/${userId}/profile/profile_photo`);
+                const profileDocSnapshot = await getDoc(profileDocRef);
+
+                if (!profileDocSnapshot.exists()) {
+                    // This is a new user, add default photo and projects
+                    await saveUserProfilePhoto(defaultProfilePhotoUrl);
+                    await addProject({
+                        title: 'Renoweb Digital Solutions - SEO & Business Development',
+                        description: 'As an SEO Content Writer and BDE, I increased lead generation by 30% and contributed to a 15% growth in client retention by developing targeted content and marketing strategies. I also worked as a ghostwriter for various clients.',
+                        image: 'https://placehold.co/200x200/FDFBF8/A78C7B?text=SEO',
+                        samples: [
+                            { title: 'Sample: Become a YouTube Partner', link: 'https://drive.google.com/file/d/1LSZk8ZVNX2Juz4wXadmO8e0ZhrRBnUoY/view?usp=sharing' },
+                            { title: 'How to Recover a Hacked Instagram Account', link: 'https://drive.google.com/file/d/1NVGuviVjOhc9Wk2hR7iDE4jG5Cin_KgF/view?usp=sharing' }
+                        ]
+                    });
+                     await addProject({
+                        title: 'Freelanty - SEO Content Writer',
+                        description: 'As an SEO Content Writer for Freelanty, a top-rated IT services agency, I delivered high-ranking blogs and web copy that significantly boosted organic traffic within three months. My work focused on data-driven keyword optimization and crafting engaging content that connects with the target audience.',
+                        image: 'https://placehold.co/200x200/FDFBF8/A78C7B?text=IT',
+                        samples: [
+                            { title: 'What to Wear & Carry in Ireland', link: 'https://drive.google.com/file/d/1NS6dLJplz0RZd_BcKc_mwzykj6ELEc-2/view' },
+                            { title: 'Best Moss Killers for Lawns in Ireland', link: 'https://drive.google.com/file/d/1NVbzZPKigVGP6HtC2dAIkZHlcOYSYtq8/view?usp=drive_link' }
+                        ]
+                    });
+                    await addProject({
+                        title: 'Romoni, Content Writer & Social Media Manager',
+                        description: 'Romoni is a beauty platform that offers expert salon service at home. As a Content Writer & Social Media Manager, I created lifestyle content & ad copy that boosted brand visibility. I also managed social campaigns and Google Ads scripts to drive engagement.',
+                        image: 'https://placehold.co/200x200/FDFBF8/A78C7B?text=Beauty',
+                        samples: [
+                            { title: 'Sun Protection Factor: SPF Sunscreen Explained', link: 'https://drive.google.com/file/d/1SWKUtEYBJ4XWiSkJC4sNrkUWJb2cqkuJ/view' }
+                        ]
+                    });
+                }
+
+                // Set up real-time listeners
+                loadUserProfilePhoto();
+                setupFirestoreListener();
+            } catch (error) {
+                console.error("Firebase sign-in failed:", error);
+            }
+        };
+
+        // Event listener for the "Update Photo" button
+        document.addEventListener('DOMContentLoaded', () => {
+            const updatePhotoBtn = document.getElementById('update-photo-btn');
+            const photoUrlInput = document.getElementById('photo-url');
+            const photoFileInput = document.getElementById('photo-file');
+            const photoMessage = document.getElementById('photo-message');
+
+            updatePhotoBtn.addEventListener('click', () => {
+                const url = photoUrl.value.trim();
+                const file = photoFileInput.files[0];
+
+                if (url) {
+                    saveUserProfilePhoto(url).then(() => {
+                        photoMessage.textContent = 'Photo updated from URL!';
+                        photoMessage.className = 'text-sm mt-2 font-medium text-green-600';
+                    });
+                } else if (file) {
+                    const reader = new FileReader();
+                    reader.onloadend = () => {
+                        saveUserProfilePhoto(reader.result).then(() => {
+                            photoMessage.textContent = 'Photo updated from file!';
+                            photoMessage.className = 'text-sm mt-2 font-medium text-green-600';
+                        });
+                    };
+                    reader.onerror = () => {
+                        photoMessage.textContent = 'Error: Could not read file.';
+                        photoMessage.className = 'text-sm mt-2 font-medium text-red-600';
+                    };
+                    reader.readAsDataURL(file);
+                } else {
+                    photoMessage.textContent = 'Please enter a URL or upload a file.';
+                    photoMessage.className = 'text-sm mt-2 font-medium text-red-600';
+                }
+            });
+            signInAndInitialize();
+        });
+    </script>
+    <style>
+        body {
+            font-family: 'Lora', serif;
+            background-color: #FDFBF8;
+            color: #2D2D2D;
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 400px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 300px;
+            max-height: 400px;
+        }
+        @media (min-width: 768px) {
+            .chart-container {
+                height: 400px;
+            }
+        }
+        .samples-dropdown {
+            top: 100%; /* Position below the button */
+            left: 50%;
+            transform: translateX(-50%);
+            min-width: 15rem;
+        }
+    </style>
+</head>
+<body class="antialiased">
+
+    <header class="bg-white/80 backdrop-blur-lg sticky top-0 z-50 shadow-sm">
+        <nav class="container mx-auto px-6 py-4 flex justify-between items-center">
+            <div class="text-xl font-bold text-gray-800">
+                Nusrat Jahan Moon
+            </div>
+            <ul class="flex space-x-4 sm:space-x-6 text-sm font-medium">
+                <li><a href="#about" class="text-gray-600 hover:text-gray-900 transition">About</a></li>
+                <li><a href="#portfolio" class="text-gray-600 hover:text-gray-900 transition">Portfolio</a></li>
+                <li><a href="#skills" class="text-gray-600 hover:text-gray-900 transition">Skills</a></li>
+                <li><a href="#contact" class="text-gray-600 hover:text-gray-900 transition">Contact</a></li>
+            </ul>
+        </nav>
+    </header>
+
+    <main class="container mx-auto px-6 py-12">
+        <section id="about" class="text-center mb-16">
+            <div class="flex flex-col items-center mb-6">
+                <img id="profile-photo" src="https://placehold.co/128x128/FDFBF8/A78C7B?text=Loading..." alt="Nusrat Jahan Moon" class="w-32 h-32 rounded-full object-cover mb-4 border-4 border-white shadow-lg">
+                <h1 class="text-4xl md:text-5xl font-bold text-gray-800">Nusrat Jahan Moon</h1>
+            </div>
+            
+            <!-- New Section for Image Upload -->
+            <div id="photo-upload-section" class="max-w-xl mx-auto p-4 rounded-lg bg-white/70 shadow-sm mb-8">
+                <h3 class="text-lg font-semibold text-gray-800 mb-2">Change Your Photo</h3>
+                <div class="flex flex-col md:flex-row items-center justify-center gap-4">
+                    <div class="w-full">
+                        <label for="photo-url" class="block text-sm font-medium text-gray-700">Image URL</label>
+                        <input type="text" id="photo-url" class="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-[#A78C7B] focus:ring focus:ring-[#A78C7B] focus:ring-opacity-50 text-sm">
+                    </div>
+                    <span class="text-gray-500 font-medium">OR</span>
+                    <div class="w-full">
+                        <label for="photo-file" class="block text-sm font-medium text-gray-700">Upload File</label>
+                        <input type="file" id="photo-file" class="mt-1 block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-[#A78C7B] file:text-white hover:file:bg-[#917B6A]">
+                    </div>
+                </div>
+                <div class="mt-4 text-center">
+                    <button id="update-photo-btn" class="px-6 py-2 bg-[#A78C7B] text-white font-semibold rounded-full shadow-md hover:bg-[#917B6A] transition-colors">
+                        Update Photo
+                    </button>
+                    <p id="photo-message" class="text-sm mt-2 font-medium text-gray-600"></p>
+                </div>
+            </div>
+
+            <p class="text-lg text-gray-600 max-w-2xl mx-auto">
+                Hi there! I'm Nusrat, a student of International Relations with a strong passion for exploring new fields and pushing myself beyond my limits and capabilities. I am a content professional who loves combining data-driven insights with creative storytelling to craft impactful content that helps businesses grow and connect with their audience.
+            </p>
+        </section>
+
+        <section id="portfolio" class="mb-20">
+            <h2 class="text-3xl font-bold text-center mb-4 text-gray-800">Professional Portfolio</h2>
+            <p class="text-center text-gray-600 mb-8 max-w-xl mx-auto">
+                A curated selection of my work demonstrating my capabilities in content creation and business development. Please click on the projects below to view live examples or detailed case studies.
+            </p>
+            <div id="portfolio-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+            </div>
+        </section>
+
+        <section id="skills" class="mb-20">
+            <h2 class="text-3xl font-bold text-center mb-4 text-gray-800">Skills Dashboard</h2>
+            <p class="text-center text-gray-600 mb-12 max-w-xl mx-auto">A visual overview of my core competencies, including content creation, business acumen, and research skills.</p>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
+                <div class="chart-container">
+                    <canvas id="skillsChart"></canvas>
+                </div>
+                <div id="skills-list" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                </div>
+            </div>
+        </section>
+
+        <section id="contact">
+            <h2 class="text-3xl font-bold text-center mb-4 text-gray-800">Contact & Links</h2>
+            <p class="text-center text-gray-600 mb-8 max-w-xl mx-auto">
+                I am actively seeking new opportunities. Feel free to reach out or connect with me via the links below.
+            </p>
+            <div class="flex justify-center items-center space-x-6">
+                <a href="mailto:nusrat.moon.33@gmail.com" class="px-6 py-3 bg-[#A78C7B] text-white font-semibold rounded-full shadow-md hover:bg-[#917B6A] transition-colors">
+                    Email Me
+                </a>
+                <a href="https://linkedin.com/in/nusrattmoon" target="_blank" class="px-6 py-3 bg-white text-gray-700 font-semibold rounded-full shadow-sm border border-gray-200 hover:bg-gray-100 transition-colors">
+                    LinkedIn
+                </a>
+                <a href="tel:+8801306422623" class="px-6 py-3 bg-white text-gray-700 font-semibold rounded-full shadow-sm border border-gray-200 hover:bg-gray-100 transition-colors">
+                    Call Me
+                </a>
+            </div>
+        </section>
+    </main>
+
+    <footer class="bg-white mt-16 border-t">
+        <div class="container mx-auto px-6 py-6 text-center text-gray-600 text-sm">
+            <p>&copy; 2025 Nusrat Jahan Moon</p>
+        </div>
+    </footer>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // Skills Data
+            const skillsData = {
+                'Content Creation': ['Content Strategy', 'Copywriting & Editing', 'Brand Storytelling', 'SEO Optimization', 'Content Managing', 'Translation', 'Script Writing'],
+                'Business': ['Business Development', 'Lead Generation', 'Digital Marketing Analytics', 'Client Acquisition', 'Market Research', 'Campaign Management'],
+                'Research': ['Research & Fact-Checking'],
+                'Management': ['Social Media Management']
+            };
+
+            const skillsListContainer = document.getElementById('skills-list');
+            const skillColors = {
+                'Content Creation': 'bg-amber-100/60 text-amber-800',
+                'Business': 'bg-sky-100/60 text-sky-800',
+                'Research': 'bg-teal-100/60 text-teal-800',
+                'Management': 'bg-indigo-100/60 text-indigo-800'
+            };
+            
+            Object.keys(skillsData).forEach(category => {
+                const card = document.createElement('div');
+                const colorClass = skillColors[category] || 'bg-gray-100 text-gray-800';
+                card.className = `p-4 rounded-lg shadow-sm ${colorClass.split(' ')[0]}`;
+                
+                let skillsHtml = skillsData[category].map(skill => 
+                    `<span class="inline-block bg-white/70 rounded-full px-3 py-1 text-sm font-semibold mr-2 mb-2">${skill}</span>`
+                ).join('');
+
+                card.innerHTML = `
+                    <h3 class="font-bold text-lg mb-2 ${colorClass.split(' ')[1]}">${category}</h3>
+                    <div>${skillsHtml}</div>
+                `;
+                skillsListContainer.appendChild(card);
+            });
+
+            const ctx = document.getElementById('skillsChart').getContext('2d');
+            const skillsChart = new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: Object.keys(skillsData),
+                    datasets: [{
+                        label: 'Skills Distribution',
+                        data: Object.values(skillsData).map(arr => arr.length),
+                        backgroundColor: [
+                            'rgba(167, 140, 123, 0.7)',
+                            'rgba(125, 179, 217, 0.7)',
+                            'rgba(113, 198, 190, 0.7)',
+                            'rgba(141, 153, 224, 0.7)'
+                        ],
+                        borderColor: [
+                            '#A78C7B',
+                            '#7DB3D9',
+                            '#71C6BE',
+                            '#8D99E0'
+                        ],
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.label || '';
+                                    if (label) {
+                                        label += ': ';
+                                    }
+                                    if (context.parsed !== null) {
+                                        label += context.parsed + ' skills';
+                                    }
+                                    return label;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        });
+    </script>
+</body>
+</html>
